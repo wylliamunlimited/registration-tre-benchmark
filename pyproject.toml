@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "registration-tre-benchmark"
+version = "0.1.0"
+description = "How surface-based cranial registration degrades under motion, occlusion and sensor noise, measured as TRE."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "trimesh>=4.0"]
+
+[project.optional-dependencies]
+# Only needed for scripts/reconstruct_from_ct.py.
+ct = ["nibabel>=5.0", "pydicom>=2.4", "scikit-image>=0.22"]
+dev = ["pytest>=7.4", "rtree>=1.0"]  # rtree backs trimesh.nearest, used in tests
+
+[tool.setuptools]
+packages = ["src", "src.sim", "src.registration"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

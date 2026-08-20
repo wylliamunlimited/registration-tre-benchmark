@@ -1,0 +1,11 @@
+{
+  "_comment": "Copy to landmarks.json and replace with picks from your own mesh. Coordinates are in the SOURCE MESH's own frame, in millimetres. See notes/setup.md for the picking protocol and the definition of each landmark. The values below are placeholders on a plausible adult scale and are NOT anatomical measurements.",
+  "units": "mm",
+  "axis_convention": "RAS (+x right, +y anterior, +z superior)",
+  "source_mesh": "REPLACE: filename, NIH 3D entry ID, and licence",
+  "picked_by": "REPLACE: who picked these, in what tool, on what date",
+  "porion_left": [-75.0, -10.0, 0.0],
+  "porion_right": [75.0, -10.0, 0.0],
+  "orbitale_left": [-30.0, 75.0, 0.0],
+  "orbitale_right": [30.0, 75.0, 0.0]
+}

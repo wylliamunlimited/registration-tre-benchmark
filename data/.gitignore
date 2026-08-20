@@ -1,0 +1,21 @@
+# We ship code and a recipe, not meshes or scans. See notes/setup.md.
+# Source data carries per-collection or per-entry licences, and a surface
+# reconstructed from a head CT is face-reconstructable regardless of what the
+# DICOM metadata scrub removed.
+*.stl
+*.ply
+*.obj
+*.vtk
+*.vti
+*.nii
+*.nii.gz
+*.dcm
+*.nrrd
+*.mhd
+*.raw
+reconstruction.json
+
+# Do keep the landmark picks: they are a handful of numbers, they carry no
+# imaging data, and they are what makes a run reproducible.
+!landmarks.json
+!landmarks.example.json
