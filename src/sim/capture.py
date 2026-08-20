@@ -30,7 +30,7 @@ TRE target is the origin.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import Literal
 
 import numpy as np
@@ -327,15 +327,58 @@ def simulate_capture(
     )
 
 
-def sweep_configs(base: CaptureConfig, **knob: list[float]) -> list[CaptureConfig]:
-    """One-knob-at-a-time variants of ``base``.
+@dataclass(frozen=True)
+class SweepPoint:
+    """One point in a one-perturbation-at-a-time sweep.
 
-    A convenience for the eval harness, kept here so the knob names stay in one
-    place: ``sweep_configs(base, occlusion_fraction=[0.0, 0.2, 0.4])``.
+    ``knob`` is ``"control"`` for the unperturbed baseline, otherwise the name
+    of the single :class:`CaptureConfig` field that differs from the control.
     """
-    out: list[CaptureConfig] = []
-    for name, values in knob.items():
-        if not hasattr(base, name):
+
+    knob: str
+    value: object
+    config: CaptureConfig
+
+    @property
+    def is_control(self) -> bool:
+        return self.knob == CONTROL
+
+
+CONTROL = "control"
+
+
+def _differing_fields(a: CaptureConfig, b: CaptureConfig) -> list[str]:
+    return [f.name for f in fields(a) if getattr(a, f.name) != getattr(b, f.name)]
+
+
+def sweep_configs(control: CaptureConfig, **knobs: list) -> list[SweepPoint]:
+    """Build a one-perturbation-at-a-time sweep against a fixed control.
+
+    The control comes first, then one point per (knob, value), each differing
+    from the control in **exactly one** field -- which this function asserts
+    rather than trusts.  Values equal to the control's own are skipped, since
+    that point *is* the control and including it twice would double-weight the
+    baseline::
+
+        sweep_configs(CaptureConfig(), occlusion_fraction=[0.0, 0.2, 0.4])
+        # -> control, occlusion_fraction=0.2, occlusion_fraction=0.4
+
+    Sweeping two knobs in one call still varies only one at a time; it produces
+    two independent arms sharing a control, not a grid.
+    """
+    points = [SweepPoint(CONTROL, None, control)]
+    for name, values in knobs.items():
+        if name not in {f.name for f in fields(control)}:
             raise AttributeError(f"CaptureConfig has no knob {name!r}")
-        out.extend(replace(base, **{name: value}) for value in values)
-    return out
+        for value in values:
+            if value == getattr(control, name):
+                continue
+            config = replace(control, **{name: value})
+            differing = _differing_fields(control, config)
+            if differing != [name]:
+                raise AssertionError(
+                    f"perturbing {name!r} changed {differing!r}; a sweep point must "
+                    "differ from the control in exactly one knob"
+                )
+            points.append(SweepPoint(name, value, config))
+    return points

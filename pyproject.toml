@@ -15,7 +15,7 @@ ct = ["nibabel>=5.0", "pydicom>=2.4", "scikit-image>=0.22"]
 dev = ["pytest>=7.4", "rtree>=1.0"]  # rtree backs trimesh.nearest, used in tests
 
 [tool.setuptools]
-packages = ["src", "src.sim", "src.registration"]
+packages = ["src", "src.sim", "src.eval"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

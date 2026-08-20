@@ -6,7 +6,12 @@ import numpy as np
 import pytest
 
 from src.frame import TARGET_FRANKFURT_MM
-from src.sim.capture import CaptureConfig, simulate_capture, sweep_configs
+from src.sim.capture import (
+    CaptureConfig,
+    _differing_fields,
+    simulate_capture,
+    sweep_configs,
+)
 from src.sim.transforms import apply, compose, head_motion, identity, invert
 
 FAST = dict(n_surface_samples=60_000, resolution=(160, 120))
@@ -123,7 +128,7 @@ def test_target_point_tracks_the_applied_motion(head_mesh):
 
 
 def test_a_perfect_estimate_gives_zero_tre_and_an_inverted_one_does_not(head_mesh):
-    """Guards the convention documented in src/registration/interfaces.py."""
+    """Guards the transform convention documented in notes/setup.md."""
     motion = head_motion(4.0, 0.0, 0.0, (10.0, 0.0, 0.0))
     capture = simulate_capture(head_mesh, CaptureConfig(**FAST), motion)
     truth = capture.ground_truth_registration
@@ -144,12 +149,42 @@ def test_an_impossible_viewpoint_fails_loudly(head_mesh):
         )
 
 
-def test_sweep_configs_varies_one_knob_at_a_time():
-    base = CaptureConfig()
-    configs = sweep_configs(base, occlusion_fraction=[0.0, 0.3], azimuth_deg=[0.0, 45.0])
-    assert len(configs) == 4
-    assert [c.occlusion_fraction for c in configs[:2]] == [0.0, 0.3]
-    assert all(c.azimuth_deg == base.azimuth_deg for c in configs[:2])
+def test_sweep_starts_from_the_control():
+    control = CaptureConfig()
+    points = sweep_configs(control, occlusion_fraction=[0.2, 0.4])
+    assert points[0].is_control
+    assert points[0].config == control
+    assert [p.value for p in points[1:]] == [0.2, 0.4]
+
+
+def test_every_sweep_point_differs_from_the_control_in_exactly_one_knob():
+    """CLAUDE.md: one perturbation varied at a time, against a fixed control."""
+    control = CaptureConfig()
+    points = sweep_configs(
+        control,
+        occlusion_fraction=[0.2, 0.4],
+        axial_noise_sigma_mm=[1.0, 2.0],
+        azimuth_deg=[45.0, 90.0],
+    )
+    assert len(points) == 7  # one control + three arms of two
+    for point in points[1:]:
+        differing = _differing_fields(control, point.config)
+        assert differing == [point.knob]
+        assert getattr(point.config, point.knob) == point.value
+
+
+def test_sweeping_two_knobs_gives_independent_arms_not_a_grid():
+    points = sweep_configs(
+        CaptureConfig(), occlusion_fraction=[0.2, 0.4], azimuth_deg=[45.0, 90.0]
+    )
+    assert len(points) == 5  # not 4 combinations
+    assert {p.knob for p in points} == {"control", "occlusion_fraction", "azimuth_deg"}
+
+
+def test_a_value_equal_to_the_control_is_not_duplicated():
+    control = CaptureConfig(occlusion_fraction=0.0)
+    points = sweep_configs(control, occlusion_fraction=[0.0, 0.3])
+    assert [p.knob for p in points] == ["control", "occlusion_fraction"]
 
 
 def test_sweep_configs_rejects_an_unknown_knob():

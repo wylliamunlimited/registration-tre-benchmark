@@ -6,19 +6,32 @@ and the TRE computation are deliberately not implemented here — see
 
 ## Scope
 
-Measure how surface-based registration degrades under simulated patient motion,
-occlusion and sensor noise, in the markerless cranial-neuronavigation regime:
-register a preoperative head surface to a live depth capture, then track it.
+A timeboxed **learning project**, to understand how surface-based registration
+is evaluated in cranial neuronavigation: register a preoperative head surface to
+a live depth capture, then track it, and measure how that degrades under
+simulated motion, occlusion and sensor noise.
 
-Nothing here is novel. TRE is a standard metric and ICP is a standard
-algorithm; the contribution is a clean, reproducible harness that sweeps
-conditions and plots the standard metric against them.
+Nothing here is novel, and none of it is ship-facing. TRE is a decades-old
+standard metric and ICP is a standard algorithm. The value is understanding the
+evaluation regime.
+
+**Synthetic captures only** — a head surface mesh plus a simulated depth
+capture. No real sensor is involved anywhere in the harness.
 
 **The metric is TRE, not surface-fit RMSE.** Residual error at a fixed point
-inside the skull after registration, in millimetres. A pose can fit the skin to
-a few tenths of a mm RMS and still be several mm off at an intracranial target,
-because the face is a shallow patch and the target sits behind it on a long
-lever arm. That gap is the thing being measured.
+inside the skull after registration, in millimetres:
+
+> TRE = ‖ T_est · p − T_true · p ‖
+
+for a fixed physical target point `p` — the textbook definition, after
+Fitzpatrick, West & Maurer, *Predicting error in rigid-body point-based
+registration*, IEEE TMI 17(5):694–702, 1998
+([doi:10.1109/42.736021](https://doi.org/10.1109/42.736021)). Nothing creative.
+
+Surface residual is **diagnostic only**, never the headline. A pose can fit the
+skin to a few tenths of a mm RMS and still be several mm off at an intracranial
+target, because the face is a shallow patch and the target sits behind it on a
+long lever arm. That gap is the thing being measured.
 
 ## Units and conventions
 
@@ -68,6 +81,15 @@ Caveats, in the order they will bite:
 
 Scaffolded in `scripts/reconstruct_from_ct.py`. **Never executed** — see Status
 below.
+
+> **Worth being explicit about.** `CLAUDE.md` says synthetic data only, no
+> patient data. This track pulls a real, de-identified human head CT from a
+> public research archive. That is not clinical PHI and not a real *sensor*
+> capture — the depth capture stays synthetic either way — but it is a real
+> person's anatomy, so it sits at the edge of that rule rather than clearly
+> inside it. The face-reconstructability note below is why the edge matters.
+> Track A (a licensed, already-published surface mesh) avoids the question
+> entirely, which is another reason to start there.
 
 1. **Pull a head CT from [TCIA](https://www.cancerimagingarchive.net/).**
    Head-and-neck collections include Head-Neck-PET-CT, QIN-HEADNECK,
@@ -257,8 +279,8 @@ since it is part of what "2° of motion" means.
 
 Getting this wrong is the classic way a TRE harness reports confident,
 plausible, wrong millimetres — an inverted transform yields errors of a
-believable magnitude, so nothing looks broken. Fixed once, in
-`src/registration/interfaces.py`.
+believable magnitude, so nothing looks broken. This section is the contract
+`src/sim/` is built against and `src/eval/` will consume.
 
 Two frames: **mesh** (preoperative, Frankfurt-normalised, target at the origin)
 and **capture** (live sensor coordinates).
@@ -269,6 +291,40 @@ and **capture** (live sensor coordinates).
 | `Capture.ground_truth_registration` | capture → mesh. What `register()` must return. |
 | `register(source_pts, target_mesh)` | returns capture → mesh. |
 | `Capture.target_point_capture` | the target in **capture** coordinates. |
+
+### The two interfaces
+
+Implemented by hand in `src/registration/`.
+
+```python
+def register(source_pts: NDArray[float64],      # (N, 3), capture coords, mm
+             target_mesh: trimesh.Trimesh,      # mesh coords, mm
+             ) -> NDArray[float64]:             # (4, 4) capture -> mesh, rigid
+```
+
+`source_pts` is a partial, noisy, possibly occluded view: not all of
+`target_mesh` is represented, and points may have no true correspondence at all.
+Rigid only — 6 DOF, no scale. The eval harness treats it as a black box and
+calls it once per swept condition, so it must be deterministic given its inputs
+or seed its own randomness internally.
+
+```python
+def compute_tre(estimated_transform: NDArray[float64],  # (4, 4) capture -> mesh
+                true_transform: NDArray[float64],       # (4, 4) capture -> mesh
+                target_point: NDArray[float64],         # (3,) capture coords
+                ) -> float:                             # mm
+```
+
+The textbook definition and nothing else: `‖ T_est·p − T_true·p ‖`. Euclidean
+distance in mm — not squared, not RMS, not a surface residual.
+
+**Both transform arguments must point the same way.** Comparing an estimate
+against `applied_transform` instead of its inverse silently yields a wrong but
+entirely plausible number. And note that `target_point` is in *capture*
+coordinates: it is the origin in mesh coordinates, but it is not the origin in
+capture coordinates once the patient has moved.
+
+### Wiring it up
 
 ```python
 capture  = simulate_capture(mesh, config, applied_transform)
@@ -282,7 +338,8 @@ tre_mm   = compute_tre(
 
 Use the `Capture` properties rather than inverting by hand at the call site.
 `tests/test_capture.py` asserts that a perfect estimate gives exactly zero and
-an inverted one gives something large but plausible.
+an inverted one gives something large but plausible — that test needs no
+`register()` implementation, so it guards the convention today.
 
 ## Status
 
@@ -292,10 +349,12 @@ Implemented and tested (42 tests, `python -m pytest`):
 - `src/sim/transforms.py` — rigid transform helpers.
 - `src/sim/capture.py` — the capture simulator.
 
-Deliberately unimplemented — yours:
+Deliberately unimplemented:
 
-- `src/registration/interfaces.py` — `register()`, `compute_tre()`. Signatures
-  and conventions are fixed; bodies raise `NotImplementedError`.
+- `src/registration/` — `register()`, `compute_tre()`. **Yours**, per
+  `CLAUDE.md`; the directory is deliberately left empty. Their contract is the
+  Transform conventions section above.
+- `src/eval/` — the sweep harness. Package and docstring only, no code.
 
 **Unverified:**
 
@@ -313,8 +372,27 @@ Deliberately unimplemented — yours:
   anatomical. They say nothing about how the simulator behaves on real facial
   geometry, which is the first thing to check once a mesh is in hand.
 
+## Sweeps
+
+One perturbation varied at a time, against a fixed control.
+`sweep_configs()` in `src/sim/capture.py` enforces that rather than trusting it:
+it emits the control first, then one `SweepPoint` per (knob, value), and
+**asserts** that each point differs from the control in exactly one field.
+Values equal to the control's own are skipped, so the baseline is not
+double-weighted.
+
+```python
+sweep_configs(CaptureConfig(), occlusion_fraction=[0.0, 0.2, 0.4])
+# -> control, occlusion_fraction=0.2, occlusion_fraction=0.4
+```
+
+Passing two knobs in one call produces two independent arms sharing a control,
+not a grid — the rule is one perturbation at a time, so a grid would be a
+different experiment.
+
 ## Not yet built
 
-The eval harness: sweep each perturbation, plot TRE against degradation, ICP as
-a baseline. `sweep_configs()` in `src/sim/capture.py` is the intended entry
-point for the one-knob-at-a-time sweeps.
+`src/eval/` — the harness that drives the sweeps, computes TRE at each point and
+plots TRE against degradation, with ICP as the baseline registration. The
+package exists with a docstring stating what belongs in it; there is no code in
+it yet.

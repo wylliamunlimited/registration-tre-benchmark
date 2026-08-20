@@ -1,6 +1,12 @@
 """Capture simulator: partial, noisy, occluded point clouds from a surface mesh."""
 
-from src.sim.capture import Capture, CaptureConfig, simulate_capture
+from src.sim.capture import (
+    Capture,
+    CaptureConfig,
+    SweepPoint,
+    simulate_capture,
+    sweep_configs,
+)
 from src.sim.transforms import (
     apply,
     compose,
@@ -15,7 +21,9 @@ from src.sim.transforms import (
 __all__ = [
     "Capture",
     "CaptureConfig",
+    "SweepPoint",
     "simulate_capture",
+    "sweep_configs",
     "apply",
     "compose",
     "head_motion",
